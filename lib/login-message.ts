@@ -1,4 +1,5 @@
 const messages = new Map<string, string>([
+  ["CredentialsSignin", "E-mail ou senha inválidos. Se você fez várias tentativas, aguarde alguns minutos."],
   [
     "AccessDenied",
     "Acesso recusado. Use uma conta Google verificada com cadastro ativo na aba Usuários.",

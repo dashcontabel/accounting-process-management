@@ -4,6 +4,6 @@ import { authOptions } from "@/lib/auth";
 import { BoardApp } from "@/components/BoardApp";
 export const dynamic = "force-dynamic";
 export default async function Home() {
-  if (!(await getServerSession(authOptions))?.googleSub) redirect("/login");
+  if (!(await getServerSession(authOptions))?.actor) redirect("/login");
   return <BoardApp />;
 }

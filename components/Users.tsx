@@ -13,6 +13,9 @@ export function Users({ run }: { run: Run }) {
     perfil: Role;
     ativo: boolean;
     version?: string;
+    hasPassword?: boolean;
+    password?: string;
+    removePassword?: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -34,14 +37,15 @@ export function Users({ run }: { run: Run }) {
     setBusy(true);
     try {
       const { id, email, perfil, ativo, version } = editor;
+      const password = editor.removePassword ? null : editor.password || undefined;
       if (version)
         await run("usuarios.update", {
           id,
           version,
-          record: { perfil, ativo },
+          record: { perfil, ativo, password },
         });
       else
-        await run("usuarios.create", { record: { id, email, perfil, ativo } });
+        await run("usuarios.create", { record: { id, email, perfil, ativo, password: password ?? undefined } });
       setEditor(null);
       await load();
     } catch (e) {
@@ -84,7 +88,7 @@ export function Users({ run }: { run: Run }) {
       )}
       <GridTable
         label="Usuários autorizados"
-        headers={["E-mail", "Perfil", "Situação", "Conta Google", "Ações"]}
+        headers={["E-mail", "Perfil", "Situação", "Conta Google", "Senha", "Ações"]}
       >
         {rows.map((row) => (
           <tr key={row.id}>
@@ -100,6 +104,7 @@ export function Users({ run }: { run: Run }) {
             <td>
               {row.googleSub ? "Vinculada" : "Aguardando primeiro acesso"}
             </td>
+            <td>{row.hasPassword ? "Configurada" : "Sem senha"}</td>
             <td>
               <button
                 className="btn-action-sm"
@@ -115,7 +120,7 @@ export function Users({ run }: { run: Run }) {
           </tr>
         ))}
         {!rows.length && (
-          <Empty cols={5}>
+          <Empty cols={6}>
             {loading ? "Carregando usuários…" : "Nenhum usuário listado."}
           </Empty>
         )}
@@ -139,7 +144,7 @@ export function Users({ run }: { run: Run }) {
                   {error} Feche e reabra o cadastro para revisar a versão atual.
                 </p>
               )}
-              <Field label="E-mail Google *">
+              <Field label="E-mail *">
                 <input
                   required
                   type="email"
@@ -171,6 +176,18 @@ export function Users({ run }: { run: Run }) {
                   />
                 </Field>
               </div>
+              <Field label={editor.hasPassword ? "Nova senha (opcional)" : "Senha inicial (opcional)"}>
+                <input type="password" autoComplete="new-password" className="form-control"
+                  minLength={12} maxLength={128} placeholder="Mínimo de 12 caracteres"
+                  value={editor.password || ""} disabled={editor.removePassword}
+                  onChange={(e) => setEditor({ ...editor, password: e.target.value })}
+                />
+              </Field>
+              {editor.hasPassword && <label>
+                <input type="checkbox" checked={!!editor.removePassword}
+                  onChange={(e) => setEditor({ ...editor, removePassword: e.target.checked })}
+                /> Remover acesso por senha
+              </label>}
             </div>
             <div className="modal-footer">
               <button

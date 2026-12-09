@@ -2,8 +2,10 @@
 import { signIn } from "next-auth/react";
 import { useState } from "react";
 import { Brand, Icon } from "./ui";
+import { loginMessage } from "@/lib/login-message";
 export function Login({ error }: { error?: string }) {
   const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState(error);
   return (
     <>
       <header className="erp-header">
@@ -16,14 +18,39 @@ export function Login({ error }: { error?: string }) {
           </div>
           <h2>Acesso ao board</h2>
           <p>
-            Entre com a conta Google autorizada pela Barros e Sá para acessar a
-            gestão de processos.
+            Entre com o e-mail autorizado pela Barros e Sá.
           </p>
-          {error && (
+          {feedback && (
             <div className="notice error" role="alert">
-              {error}
+              {feedback}
             </div>
           )}
+          <form method="post" className="login-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            setBusy(true);
+            setFeedback(undefined);
+            try {
+              const result = await signIn("credentials", {
+                email: String(form.get("email")).trim(),
+                password: String(form.get("password")),
+                callbackUrl: "/",
+                redirect: false,
+              });
+              if (result?.ok && !result.error && result.url) window.location.assign(result.url);
+              else setFeedback(loginMessage(result?.error || "CredentialsSignin"));
+            } catch {
+              setFeedback(loginMessage("BoardUnavailable"));
+            } finally {
+              setBusy(false);
+            }
+          }}>
+            <label htmlFor="login-email">E-mail</label>
+            <input id="login-email" name="email" type="email" autoComplete="username" className="form-control" maxLength={254} required />
+            <label htmlFor="login-password">Senha</label>
+            <input id="login-password" name="password" type="password" autoComplete="current-password" className="form-control" maxLength={128} required />
+            <button className="btn-action-primary" disabled={busy}>Entrar com e-mail e senha</button>
+          </form>
           <button
             className="google-button"
             disabled={busy}

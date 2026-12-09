@@ -54,10 +54,12 @@ export function fixture() {
       ["cancelado", "Cancelado"],
     ],
     "Kanban Tarefas": [["id", "titulo", "descricao", "etapa", "responsavel"]],
+    "Kanban Registros": [["id", "cardType", "cardId", "tipo", "descricao", "autor", "criadoEm"]],
   };
   const sheets = Object.keys(matrices);
   const properties: Record<string, string> = { BOARD_API_SECRET: testSecret, BOARD_SPREADSHEET_ID: "local-test" };
   const calls: Record<string, number> = {};
+  const cache = new Map<string, string>();
   const triggers: { handler: string; source: string; event: string }[] = [];
   let failInvalidation = false;
   const limits = sheets.map(() => 1000);
@@ -101,6 +103,10 @@ export function fixture() {
   }
   const book = { getSheetByName: sheet, getId: () => "local-test" };
   const ctx = vm.createContext({
+    CacheService: { getScriptCache: () => ({
+      get: (key: string) => cache.get(key) ?? null,
+      put: (key: string, value: string) => cache.set(key, value),
+    }) },
     SpreadsheetApp: { openById: () => book },
     Sheets: { Spreadsheets: { batchUpdate: batch } },
     PropertiesService: {

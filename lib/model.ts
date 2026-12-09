@@ -47,6 +47,7 @@ export interface Member {
   ativo: boolean;
 }
 export interface UserRow extends Member {
+  hasPassword?: boolean;
   version: string;
 }
 export interface KanbanTask {
@@ -66,6 +67,16 @@ export interface KanbanBoard {
   etapas: KanbanStage[];
   tarefas: KanbanTask[];
   responsaveis: { id: string; email: string }[];
+  registros?: KanbanEntry[];
+}
+export interface KanbanEntry {
+  id: string;
+  cardType: "tarefa" | "demanda";
+  cardId: string;
+  tipo: "Erro" | "Apontamento";
+  descricao: string;
+  autor: string;
+  criadoEm: string;
 }
 export interface Board {
   clientes: Cliente[];
@@ -106,6 +117,7 @@ export const actions = [
   "usuarios.create",
   "usuarios.update",
   "kanban.read",
+  "kanban.registro.create",
   "kanban.tarefa.create",
   "kanban.tarefa.update",
   "kanban.tarefa.move",
@@ -126,6 +138,7 @@ export function permitted(role: Role, action: Action) {
     action === "board.read" ||
     [
       "kanban.read",
+      "kanban.registro.create",
       "kanban.tarefa.create",
       "kanban.tarefa.update",
       "kanban.tarefa.move",

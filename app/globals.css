@@ -444,6 +444,19 @@ pre {
   font-size: 1.2rem;
   font-style: italic;
 }
+.login-form {
+  display: grid;
+  gap: .55rem;
+  margin-bottom: 1rem;
+}
+.login-form label {
+  font-weight: 600;
+  font-size: .875rem;
+}
+.login-form button {
+  justify-content: center;
+  margin-top: .4rem;
+}
 .login-card h2 {
   font-size: 1.6rem;
   letter-spacing: -0.035em;

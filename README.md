@@ -49,7 +49,21 @@ Gere um valor independente para cada segredo com `node -e "console.log(require('
 
 A exportação lida continha ainda a aba vazia **Página1**. A conferência encontrou **53 clientes, 14 demandas e diasAlerta igual a 5**. A aba **Usuários** é acrescentada na atualização. Preserve os dados existentes. A API lê os valores exibidos nas tabelas e grava identificadores e conteúdo operacional como texto literal, inclusive números com zeros à esquerda.
 
+## Erros e apontamentos no Kanban
+
+O quadro mostra demandas da aba **Demandas** e tarefas criadas em **Nova tarefa**. Somente as tarefas criadas no quadro geram linhas em **Kanban Tarefas**. O seletor no cartão permite vincular ou desvincular uma tarefa de qualquer usuário ativo da aba **Usuários**. Administradores e operadores também podem alterar o responsável de uma demanda usando os nomes de **Parâmetros e Listas**.
+
+Atualize o Apps Script e execute `prepararKanban` para criar a aba **Kanban Registros**. Nos cartões de tarefas e demandas, **Erros e apontamentos** abre o histórico e permite adicionar um registro com tipo e descrição. O servidor preenche o autor e a data. Os registros acompanham o cartão quando ele muda de etapa, e a planilha conserva o histórico de cartões excluídos.
+
 ## Google OAuth e Vercel
+
+### Entrada com e-mail e senha
+
+1. Em um ambiente já em uso, publique primeiro a nova versão do Apps Script na implantação existente. Ela aceita os cinco cabeçalhos atuais da aba **Usuários**. Em seguida, execute `prepararUsuarios` no editor para acrescentar `passwordHash`. Essa ordem mantém o login Google disponível durante a migração, pois a versão anterior esperava exatamente cinco cabeçalhos.
+2. No board, um administrador pode definir ou substituir a senha em **Usuários**. O campo em branco preserva a senha atual. Para revogar apenas essa forma de entrada, use **Remover acesso por senha**. Trocar ou remover a senha invalida as sessões iniciadas com ela. Os perfis e a situação da conta são compartilhados com a entrada pelo Google.
+3. Se o primeiro administrador precisar começar por e-mail e senha, execute `npx tsx scripts/generate-initial-password.ts` em um terminal privado. Cadastre o usuário diretamente na planilha como `Administrador` ativo, deixe `googleSub` vazio e preencha `passwordHash` com o hash gerado. Use a senha inicial exibida pelo comando para entrar pelo formulário. A coluna recebe somente o hash.
+
+As senhas definidas pelo administrador têm de 12 a 128 caracteres. A recuperação é feita por um administrador, pela substituição da senha no cadastro. Restrinja o compartilhamento da planilha antes de configurar senhas, pois a coluna de hashes fica na aba **Usuários**.
 
 Em desenvolvimento, o Next.js carrega as credenciais de `.env.local`. Mantenha `.env.example` como modelo compartilhável. Se a tela de login indicar que o Apps Script está desatualizado, confira a implantação associada a `BOARD_API_URL`. A versão original já implementava `board.read`. Para autenticar contas, o mesmo endpoint precisa oferecer `usuarios.login` e `usuarios.session` e apontar para uma planilha com a aba **Usuários**.
 

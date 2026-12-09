@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { googleLogin, operate } from "../lib/access";
+import { passwordLogin } from "../lib/password";
 import { BoardError, postScript } from "../lib/gateway";
 import { loginMessage } from "../lib/login-message";
 import {
@@ -15,6 +16,61 @@ import {
 } from "../lib/model";
 import { fixture, client, demand, testSecret } from "./sheets";
 
+test("senha local usa o cadastro existente e a troca invalida sessões anteriores", async () => {
+  const { db, as, read } = setup();
+  const [head, ...rows] = db.matrices["Usuários"];
+  head.push("passwordHash");
+  for (const row of rows) row.push("");
+  const email = "local@example.test", password = "senha inicial de teste";
+  await as("admin-sub", "usuarios.create", {record:{id:"local", email, perfil:"Consulta", ativo:true, password}});
+  const sign = (value: string) => passwordLogin({email,password:value},db.call);
+  assert.equal(await sign("senha errada"), null);
+  const user = await sign(password);
+  assert.ok(user);
+  await read(user.id);
+  await assert.rejects(as(user.id,"clientes.create",{record:client}), {status:403});
+  const users = await as("admin-sub","usuarios.list") as UserRow[];
+  const row = users.find(x=>x.id==="local")!;
+  assert.equal(row.hasPassword,true);
+  assert.doesNotMatch(JSON.stringify(users), /passwordHash|scrypt|senha inicial/);
+  await as("admin-sub","usuarios.update",{id:row.id,version:row.version,record:{perfil:"Consulta",ativo:true,password:null}});
+  await assert.rejects(read(user.id), {status:403});
+  assert.equal(await sign(password),null);
+});
+test("cadastro com senha rejeita implantação antiga antes de gravar", async () => {
+  const {db} = setup();
+  let saved = false;
+  await assert.rejects(
+    operate("admin-sub", {action:"usuarios.create", record:{
+      id:"local", email:"local@example.test", perfil:"Consulta", ativo:true, password:"senha inicial de teste",
+    }}, async (action, data) => {
+      if (action === "usuarios.passwordLookup") throw new BoardError(403, "Acesso não autorizado.");
+      if (action === "usuarios.create") saved = true;
+      return db.call(action, data);
+    }),
+    /ainda não aceita senhas/,
+  );
+  assert.equal(saved, false);
+});
+test("histórico do Kanban registra erros e apontamentos por cartão sem duplicar reenvios", async () => {
+  const { as, create } = setup();
+  await create();
+  await as("consulta-sub", "kanban.tarefa.create", {
+    record: { id: "tarefa-registro", titulo: "Atividade teste", descricao: "", etapa: "a-fazer", responsavel: "" },
+  });
+  const erro = { id: "reg-1", cardType: "tarefa", cardId: "tarefa-registro", tipo: "Erro", descricao: "  Divergência no arquivo  " };
+  const apontamento = { id: "reg-2", cardType: "demanda", cardId: demand.id, tipo: "Apontamento", descricao: "Análise em andamento." };
+  await as("consulta-sub", "kanban.registro.create", erro);
+  await as("consulta-sub", "kanban.registro.create", erro);
+  await as("operador-sub", "kanban.registro.create", apontamento);
+  await assert.rejects(as("consulta-sub", "kanban.registro.create", { ...erro, id: "reg-3", cardId: "ausente" }), { status: 409 });
+  await assert.rejects(as("consulta-sub", "kanban.registro.create", { ...erro, id: "reg-4", autor: "outro@example.test" }), { status: 400 });
+  const board = await as("admin-sub", "kanban.read") as import("../lib/model").KanbanBoard;
+  assert.equal(board.registros?.length, 2);
+  assert.equal(board.registros?.[0].autor, "consulta@example.test");
+  assert.equal(board.registros?.[0].descricao, "Divergência no arquivo");
+  assert.equal(board.registros?.[1].cardId, demand.id);
+});
 function setup() {
   const db = fixture();
   const as = (sub: string, action: string, payload: object = {}) =>
