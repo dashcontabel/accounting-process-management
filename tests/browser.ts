@@ -376,6 +376,13 @@ async function main() {
     await demandArticle.getByText("Mais detalhes da demanda").click();
     assert.ok(await demandArticle.locator("details").getByText("00123456000178").isVisible());
     await demandArticle.getByText("Mais detalhes da demanda").click();
+    await demandArticle.getByRole("button", { name: "Erros e apontamentos", exact: true }).click();
+    const entries = reader.getByRole("dialog");
+    await entries.getByLabel("Tipo de registro").selectOption("Erro");
+    await entries.getByLabel("Descrição do registro").fill("Arquivo inconsistente no teste.");
+    await entries.getByRole("button", { name: "Salvar registro" }).click();
+    await entries.getByText("Arquivo inconsistente no teste.", { exact: true }).waitFor();
+    await entries.getByRole("button", { name: "Fechar" }).click();
     await reader.getByLabel("Status da demanda 0001 no Kanban").selectOption("Pendente");
     await reader.getByRole("region", { name: "Pendente" }).getByText("Demanda #0001 · Apuração teste").waitFor();
     await admin.reload();
@@ -393,6 +400,13 @@ async function main() {
     await taskDialog.getByLabel("Responsável").selectOption("u-op");
     await taskDialog.getByRole("button", { name: "Salvar tarefa" }).click();
     await taskDialog.waitFor({ state: "hidden" });
+    await reader.getByLabel("Responsável da tarefa Tarefa compartilhada").selectOption("");
+    const savedOwner = () => db.matrices["Kanban Tarefas"].find((row) => row[1] === "Tarefa compartilhada")?.[4];
+    for (let attempt = 0; attempt < 50 && savedOwner() !== ""; attempt++) await delay(100);
+    assert.equal(savedOwner(), "");
+    await reader.getByLabel("Responsável da tarefa Tarefa compartilhada").selectOption("u-op");
+    for (let attempt = 0; attempt < 50 && savedOwner() !== "u-op"; attempt++) await delay(100);
+    assert.equal(savedOwner(), "u-op");
     await reader.getByLabel("Etapa da tarefa Tarefa compartilhada").selectOption("em-andamento");
     await reader.getByRole("region", { name: "Etapas do Kanban" }).getByRole("region", { name: "Em Andamento" }).getByText("Tarefa compartilhada").waitFor();
     assert.ok(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -433,7 +447,7 @@ async function main() {
     const kanbanReads = db.calls["kanban.read"];
     assert.equal((await kanbanRequest()).status(), 200);
     assert.equal(db.calls["kanban.read"], kanbanReads);
-    await admin.getByText("operador@example.test", { exact: false }).waitFor();
+    assert.equal(await admin.getByLabel("Responsável da tarefa Tarefa compartilhada").inputValue(), "u-op");
     await admin.getByLabel("Nova etapa").fill("Revisão");
     const readsBeforeStage = browserKanbanReads;
     await admin.getByRole("button", { name: "Adicionar etapa" }).click();

@@ -362,7 +362,7 @@ export function BoardApp() {
               </div>
             )}
             {tab === "painel" && <Dashboard board={snapshot.board} />}
-            {tab === "kanban" && <Kanban admin={admin} run={run} load={loadKanban} operational={snapshot.board} />}
+            {tab === "kanban" && <Kanban role={snapshot.perfil} run={run} load={loadKanban} operational={snapshot.board} />}
             {(tab === "clientes" || tab === "demandas") && (
               <Records
                 board={snapshot.board}

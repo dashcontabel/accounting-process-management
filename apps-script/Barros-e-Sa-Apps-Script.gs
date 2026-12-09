@@ -17,6 +17,7 @@ const PASSWORD_FIELD = "passwordHash";
 const KANBAN = {
   etapas: ["Kanban Etapas", "id nome"],
   tarefas: ["Kanban Tarefas", "id titulo descricao etapa responsavel"],
+  registros: ["Kanban Registros", "id cardType cardId tipo descricao autor criadoEm"],
 };
 const PERFIS = ["Administrador", "Operador", "Consulta"];
 const LISTAS = ["obrigacoes", "status", "prioridades", "responsaveis"];
@@ -497,7 +498,7 @@ function permitido_(perfil, op) {
     perfil === "Administrador" ||
     op === "board.read" ||
     op === "cache.refresh" ||
-    ["kanban.read", "kanban.tarefa.create", "kanban.tarefa.update", "kanban.tarefa.move", "kanban.demanda.move"].includes(op) ||
+    ["kanban.read", "kanban.tarefa.create", "kanban.tarefa.update", "kanban.tarefa.move", "kanban.demanda.move", "kanban.registro.create"].includes(op) ||
     (perfil === "Operador" &&
       [
         "clientes.create",
@@ -508,7 +509,7 @@ function permitido_(perfil, op) {
       ].includes(op))
   );
 }
-function kanban_(p, req, writes) {
+function kanban_(p, req, writes, actor) {
   const etapas = tabela_(p, "etapas");
   const tarefas = tabela_(p, "tarefas");
   const usuarios = tabela_(p, "usuarios");
@@ -531,9 +532,31 @@ function kanban_(p, req, writes) {
         return { ...x.value, version: versao_(x.value) };
       }),
       tarefas: tarefas.itens.map((x) => ({ ...x.value, version: versao_(x.value) })),
+      ...(p.getSheetByName("Kanban Registros") ? {
+        registros: tabela_(p, "registros").itens.map((x) => x.value),
+      } : {}),
       responsaveis: usuarios.itens.filter((x) => ativo_(x.value.ativo))
         .map((x) => ({ id: x.value.id, email: x.value.email })),
     };
+  }
+  if (op === "kanban.registro.create") {
+    exigir_(p.getSheetByName("Kanban Registros"), "Execute prepararKanban para habilitar os registros.", "CONFIG");
+    const registros = tabela_(p, "registros");
+    const { id, cardType, cardId, tipo, descricao } = req;
+    exigir_(actor && idValido(id) && idValido(cardId) && ["tarefa", "demanda"].includes(cardType) &&
+      ["Erro", "Apontamento"].includes(tipo) && typeof descricao === "string" &&
+      descricao.trim() && descricao.length <= 3000, "Registro inválido.");
+    const campos = { id, cardType, cardId, tipo, descricao: descricao.trim(), autor: actor.email };
+    const anterior = registros.itens.find((x) => x.value.id === id);
+    if (anterior) {
+      exigir_(Object.keys(campos).every((key) => anterior.value[key] === campos[key]),
+        "Já existe um registro com este ID.", "CONFLICT");
+      return { id };
+    }
+    const cards = cardType === "tarefa" ? tarefas : tabela_(p, "demandas");
+    exigir_(cards.itens.some((x) => x.value.id === cardId), "Cartão não encontrado.", "CONFLICT");
+    gravar_(writes, registros, registros.aba.getLastRow() + 1, [{ ...campos, criadoEm: new Date().toISOString() }]);
+    return { id };
   }
   if (op === "kanban.demanda.move") {
     const t = tabela_(p, "demandas");
@@ -696,8 +719,9 @@ function executar_(p, req, writes) {
     return { ...sessao_(tabela_(p, "usuarios"), req.sub), revision: revisao_() };
   // O servidor inclui actorSub. Revalida o perfil dentro do lock da gravação.
   // Chamadas operacionais do backend legado continuam usando seu segredo privado.
+  let actor;
   if ("actorSub" in req || /^(usuarios|listas|kanban)\./.test(op)) {
-    const actor = sessao_(tabela_(p, "usuarios"), req.actorSub);
+    actor = sessao_(tabela_(p, "usuarios"), req.actorSub);
     exigir_(
       permitido_(actor.perfil, op) &&
         (!req.requestedAction || permitido_(actor.perfil, req.requestedAction)),
@@ -707,7 +731,7 @@ function executar_(p, req, writes) {
   }
   if (op === "board.read") return lerBoard_(p);
   if (op === "cache.refresh") return { revision: invalidarCache_() };
-  if (op.startsWith("kanban.")) return kanban_(p, req, writes);
+  if (op.startsWith("kanban.")) return kanban_(p, req, writes, actor);
   if (op === "backup.import") return importar_(p, req, writes);
   if (/^usuarios\.(list|create|update)$/.test(op))
     return gerenciarUsuarios_(tabela_(p, "usuarios"), req, writes);

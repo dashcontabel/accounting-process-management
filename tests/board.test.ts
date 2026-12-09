@@ -37,6 +37,40 @@ test("senha local usa o cadastro existente e a troca invalida sessões anteriore
   await assert.rejects(read(user.id), {status:403});
   assert.equal(await sign(password),null);
 });
+test("cadastro com senha rejeita implantação antiga antes de gravar", async () => {
+  const {db} = setup();
+  let saved = false;
+  await assert.rejects(
+    operate("admin-sub", {action:"usuarios.create", record:{
+      id:"local", email:"local@example.test", perfil:"Consulta", ativo:true, password:"senha inicial de teste",
+    }}, async (action, data) => {
+      if (action === "usuarios.passwordLookup") throw new BoardError(403, "Acesso não autorizado.");
+      if (action === "usuarios.create") saved = true;
+      return db.call(action, data);
+    }),
+    /ainda não aceita senhas/,
+  );
+  assert.equal(saved, false);
+});
+test("histórico do Kanban registra erros e apontamentos por cartão sem duplicar reenvios", async () => {
+  const { as, create } = setup();
+  await create();
+  await as("consulta-sub", "kanban.tarefa.create", {
+    record: { id: "tarefa-registro", titulo: "Atividade teste", descricao: "", etapa: "a-fazer", responsavel: "" },
+  });
+  const erro = { id: "reg-1", cardType: "tarefa", cardId: "tarefa-registro", tipo: "Erro", descricao: "  Divergência no arquivo  " };
+  const apontamento = { id: "reg-2", cardType: "demanda", cardId: demand.id, tipo: "Apontamento", descricao: "Análise em andamento." };
+  await as("consulta-sub", "kanban.registro.create", erro);
+  await as("consulta-sub", "kanban.registro.create", erro);
+  await as("operador-sub", "kanban.registro.create", apontamento);
+  await assert.rejects(as("consulta-sub", "kanban.registro.create", { ...erro, id: "reg-3", cardId: "ausente" }), { status: 409 });
+  await assert.rejects(as("consulta-sub", "kanban.registro.create", { ...erro, id: "reg-4", autor: "outro@example.test" }), { status: 400 });
+  const board = await as("admin-sub", "kanban.read") as import("../lib/model").KanbanBoard;
+  assert.equal(board.registros?.length, 2);
+  assert.equal(board.registros?.[0].autor, "consulta@example.test");
+  assert.equal(board.registros?.[0].descricao, "Divergência no arquivo");
+  assert.equal(board.registros?.[1].cardId, demand.id);
+});
 function setup() {
   const db = fixture();
   const as = (sub: string, action: string, payload: object = {}) =>

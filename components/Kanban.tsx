@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dateBR, statusIs, type Action, type Board, type Demanda, type KanbanBoard, type KanbanTask } from "@/lib/model";
+import { dateBR, permitted, statusIs, type Action, type Board, type Demanda, type KanbanBoard, type KanbanEntry, type KanbanTask, type Role } from "@/lib/model";
 import { ApiError, message, type Run } from "./api";
 import { Field, Icon, Modal } from "./ui";
 
-export function Kanban({ admin, run, load, operational }: { admin: boolean; run: Run; load: () => Promise<KanbanBoard>; operational: Board }) {
+export function Kanban({ role, run, load, operational }: { role: Role; run: Run; load: () => Promise<KanbanBoard>; operational: Board }) {
+  const admin = role === "Administrador";
   const [board, setBoard] = useState<KanbanBoard | null>(null);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<KanbanTask | null>(null);
+  const [entry, setEntry] = useState<(Pick<KanbanEntry, "id" | "cardType" | "cardId" | "tipo" | "descricao"> & { title: string }) | null>(null);
   const [stageName, setStageName] = useState("");
   const [stageId, setStageId] = useState(() => crypto.randomUUID());
   const sequence = useRef(0);
@@ -74,7 +76,7 @@ export function Kanban({ admin, run, load, operational }: { admin: boolean; run:
         <div className="page-heading kanban-heading">
           <span className="page-eyebrow">Barros e Sá / Gestão operacional</span>
           <h2>Quadro Kanban</h2>
-          <p>Demandas e tarefas por status operacional. Pendente é o backlog.</p>
+          <p>{operational.demandas.length} demanda(s) da aba Demandas · {board.tarefas.length} tarefa(s) criadas no Kanban</p>
         </div>
         <button className="btn-action-primary" disabled={busy} onClick={() => {
           setActionError("");
@@ -83,6 +85,10 @@ export function Kanban({ admin, run, load, operational }: { admin: boolean; run:
         }}><Icon name="plus" /> Nova tarefa</button>
       </div>
       {error && <p role="alert" className="notice error">{error}</p>}
+      {actionError && !draft && !entry && <p className="notice error" role="alert">{actionError}</p>}
+      {board.registros === undefined && (
+        <p className="muted">Para habilitar erros e apontamentos, atualize o Apps Script e execute prepararKanban.</p>
+      )}
       {admin && (
         <form className="kanban-stage-form" onSubmit={async (e) => {
           e.preventDefault();
@@ -160,7 +166,18 @@ export function Kanban({ admin, run, load, operational }: { admin: boolean; run:
                       </div>
                     </div>
                     {task.descricao && <p className="kanban-description">{task.descricao}</p>}
-                    <p className="muted">Responsável: {task.responsavel ? board.responsaveis.find((u) => u.id === task.responsavel)?.email || "Usuário inativo" : "Não atribuído"}</p>
+                    <label className="kanban-move">Responsável da tarefa
+                      <select className="form-control" aria-label={"Responsável da tarefa " + task.titulo}
+                        value={task.responsavel} disabled={busy} onChange={(event) => {
+                          void change("kanban.tarefa.update", {
+                            id: task.id, version: task.version,
+                            record: { titulo: task.titulo, descricao: task.descricao, responsavel: event.target.value },
+                          });
+                        }}>
+                        {taskOwners(task.responsavel)}
+                      </select>
+                    </label>
+                    {entryButton("tarefa", task.id, task.titulo)}
                     <label className="kanban-move">Mover para
                       <select className="form-control" aria-label={"Etapa da tarefa " + task.titulo} disabled={busy} value={task.etapa} onChange={(e) => move(task, e.target.value)}>
                         {board.etapas.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
@@ -209,9 +226,7 @@ export function Kanban({ admin, run, load, operational }: { admin: boolean; run:
           <Field label="Descrição"><textarea className="form-control" maxLength={10000} rows={4} value={draft.descricao} onChange={(e) => setDraft({ ...draft, descricao: e.target.value })} /></Field>
           <Field label="Responsável">
             <select className="form-control" value={draft.responsavel} onChange={(e) => setDraft({ ...draft, responsavel: e.target.value })}>
-              <option value="">Não atribuído</option>
-              {draft.responsavel && !board.responsaveis.some((u) => u.id === draft.responsavel) && <option value={draft.responsavel}>Usuário inativo</option>}
-              {board.responsaveis.map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
+              {taskOwners(draft.responsavel)}
             </select>
           </Field>
           {!draft.version && <Field label="Etapa"><select className="form-control" value={draft.etapa} onChange={(e) => setDraft({ ...draft, etapa: e.target.value })}>
@@ -220,8 +235,62 @@ export function Kanban({ admin, run, load, operational }: { admin: boolean; run:
           <div className="row"><button className="btn-action-primary" disabled={busy}>Salvar tarefa</button><button type="button" className="btn-secondary" onClick={() => setDraft(null)}>Cancelar</button></div>
         </form>
       </Modal>}
+      {entry && <Modal title={"Erros e apontamentos · " + entry.title} close={() => { if (!busy) setEntry(null); }}>
+        <form className="kanban-editor" onSubmit={async (event) => {
+          event.preventDefault();
+          const { id, cardType, cardId, tipo, descricao } = entry;
+          if (busy || !descricao.trim()) return;
+          if (await change("kanban.registro.create", { id, cardType, cardId, tipo, descricao })) {
+            setEntry({ ...entry, id: crypto.randomUUID(), descricao: "" });
+          }
+        }}>
+          {actionError && <p className="notice error" role="alert">{actionError}</p>}
+          <Field label="Tipo de registro">
+            <select className="form-control" value={entry.tipo}
+              onChange={(event) => setEntry({ ...entry, tipo: event.target.value as KanbanEntry["tipo"] })}>
+              <option>Apontamento</option><option>Erro</option>
+            </select>
+          </Field>
+          <Field label="Descrição do registro">
+            <textarea className="form-control" required maxLength={3000} rows={3} value={entry.descricao}
+              onChange={(event) => setEntry({ ...entry, descricao: event.target.value })} />
+          </Field>
+          <button className="btn-action-primary" disabled={busy || !entry.descricao.trim()}>Salvar registro</button>
+          <h3>Histórico de registros</h3>
+          {entriesFor(entry.cardType, entry.cardId).slice().reverse().map((item) => (
+            <article key={item.id} className="kanban-card">
+              <strong>{item.tipo}</strong>
+              <small>{item.autor} · {new Date(item.criadoEm).toLocaleString("pt-BR", { timeZone: "America/Fortaleza" })}</small>
+              <p className="kanban-description">{item.descricao}</p>
+            </article>
+          ))}
+          {!entriesFor(entry.cardType, entry.cardId).length && <p className="muted">Nenhum registro neste cartão.</p>}
+        </form>
+      </Modal>}
     </section>
   );
+
+  function entriesFor(cardType: KanbanEntry["cardType"], cardId: string) {
+    return board?.registros?.filter((item) => item.cardType === cardType && item.cardId === cardId) ?? [];
+  }
+
+  function taskOwners(selected: string) {
+    const users = board?.responsaveis ?? [];
+    return <>
+      <option value="">Não atribuído</option>
+      {selected && !users.some((user) => user.id === selected) && <option value={selected}>Usuário inativo ou ausente</option>}
+      {users.map((user) => <option key={user.id} value={user.id}>{user.email}</option>)}
+    </>;
+  }
+
+  function entryButton(cardType: KanbanEntry["cardType"], cardId: string, title: string) {
+    if (!board?.registros) return null;
+    const count = entriesFor(cardType, cardId).length;
+    return <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+      setActionError("");
+      setEntry({ id: crypto.randomUUID(), cardType, cardId, title, tipo: "Apontamento", descricao: "" });
+    }}>Erros e apontamentos{count > 0 && " (" + count + ")"}</button>;
+  }
 
   function demandCard(demand: Demanda) {
     return (
@@ -232,7 +301,23 @@ export function Kanban({ admin, run, load, operational }: { admin: boolean; run:
         <p><strong>Cliente:</strong> {demand.cliente}</p>
         <p><strong>Vencimento:</strong> {dateBR(demand.vencimento)}</p>
         <p><strong>Prioridade:</strong> {demand.prioridade || "—"}</p>
-        <p><strong>Responsável:</strong> {demand.responsavel || "—"}</p>
+        {permitted(role, "demandas.update") ? (
+          <label className="kanban-move">Responsável da demanda
+            <select className="form-control" aria-label={"Responsável da demanda " + demand.numero}
+              value={demand.responsavel} disabled={busy} onChange={(event) => {
+                void change("demandas.update", {
+                  id: demand.id, version: operational.versions.demandas[demand.id],
+                  record: { responsavel: event.target.value },
+                });
+              }}>
+              <option value="">Não atribuído</option>
+              {demand.responsavel && !operational.listas.responsaveis.includes(demand.responsavel) &&
+                <option value={demand.responsavel}>{demand.responsavel} (fora da lista)</option>}
+              {operational.listas.responsaveis.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+        ) : <p><strong>Responsável:</strong> {demand.responsavel || "Não atribuído"}</p>}
+        {entryButton("demanda", demand.id, "Demanda #" + demand.numero + " · " + demand.obrigacao)}
         <details className="kanban-details">
           <summary>Mais detalhes da demanda</summary>
           <p><strong>CNPJ/CPF:</strong> {demand.cnpj || "—"}</p>

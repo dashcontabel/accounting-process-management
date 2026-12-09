@@ -99,6 +99,20 @@ export async function operate(
   if (action === "usuarios.create" || action === "usuarios.update") {
     const user = (action === "usuarios.create" ? payloads["usuarios.create"] : payloads["usuarios.update"]).parse(payload);
     const { password, ...record } = user.record;
+    if (password !== undefined) {
+      try {
+        // A implantação anterior aceitava editar o usuário e ignorava o hash.
+        await call("usuarios.passwordLookup", { email: "diagnostico@example.invalid" });
+      } catch (error) {
+        if (error instanceof BoardError && (error.status === 403 || error.message === "Ação inválida.")) {
+          throw new BoardError(503, "O Apps Script deste ambiente ainda não aceita senhas. Publique a nova versão do /exec e execute prepararUsuarios.");
+        }
+        if (error instanceof BoardError && error.message.startsWith("Coluna passwordHash ausente")) {
+          throw new BoardError(503, "Execute prepararUsuarios para adicionar a coluna passwordHash na planilha deste ambiente.");
+        }
+        throw error;
+      }
+    }
     data = { ...user, record: { ...record, ...(password === undefined ? {} : { passwordHash: password === null ? "" : await hashPassword(password) }) } };
   }
   const result = cachedRead && (readOp === "board.read" || readOp === "kanban.read") && op !== "backup.export"

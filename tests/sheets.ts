@@ -54,6 +54,7 @@ export function fixture() {
       ["cancelado", "Cancelado"],
     ],
     "Kanban Tarefas": [["id", "titulo", "descricao", "etapa", "responsavel"]],
+    "Kanban Registros": [["id", "cardType", "cardId", "tipo", "descricao", "autor", "criadoEm"]],
   };
   const sheets = Object.keys(matrices);
   const properties: Record<string, string> = { BOARD_API_SECRET: testSecret, BOARD_SPREADSHEET_ID: "local-test" };

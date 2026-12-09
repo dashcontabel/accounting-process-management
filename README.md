@@ -49,6 +49,12 @@ Gere um valor independente para cada segredo com `node -e "console.log(require('
 
 A exportação lida continha ainda a aba vazia **Página1**. A conferência encontrou **53 clientes, 14 demandas e diasAlerta igual a 5**. A aba **Usuários** é acrescentada na atualização. Preserve os dados existentes. A API lê os valores exibidos nas tabelas e grava identificadores e conteúdo operacional como texto literal, inclusive números com zeros à esquerda.
 
+## Erros e apontamentos no Kanban
+
+O quadro mostra demandas da aba **Demandas** e tarefas criadas em **Nova tarefa**. Somente as tarefas criadas no quadro geram linhas em **Kanban Tarefas**. O seletor no cartão permite vincular ou desvincular uma tarefa de qualquer usuário ativo da aba **Usuários**. Administradores e operadores também podem alterar o responsável de uma demanda usando os nomes de **Parâmetros e Listas**.
+
+Atualize o Apps Script e execute `prepararKanban` para criar a aba **Kanban Registros**. Nos cartões de tarefas e demandas, **Erros e apontamentos** abre o histórico e permite adicionar um registro com tipo e descrição. O servidor preenche o autor e a data. Os registros acompanham o cartão quando ele muda de etapa, e a planilha conserva o histórico de cartões excluídos.
+
 ## Google OAuth e Vercel
 
 ### Entrada com e-mail e senha
