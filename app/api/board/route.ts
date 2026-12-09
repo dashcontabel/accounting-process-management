@@ -17,8 +17,8 @@ export async function POST(req: Request) {
     if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
       throw new BoardError(415, "Envie JSON.");
     const session = await getServerSession(authOptions);
-    if (!session?.googleSub)
-      throw new BoardError(401, "Entre com sua conta Google.");
+    if (!session?.actor)
+      throw new BoardError(401, "Entre com sua conta.");
     const raw = await req.text();
     if (raw.length > 1950000)
       throw new BoardError(413, "Arquivo acima do limite de importação.");
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     } catch {
       throw new BoardError(400, "JSON inválido.");
     }
-    const data = await operate(session.googleSub, input, script, cachedRead);
+    const data = await operate(session.actor, input, script, cachedRead);
     return Response.json({ ok: true, data }, { headers });
   } catch (e) {
     const error =

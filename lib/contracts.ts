@@ -107,10 +107,10 @@ export const payloads = {
       "Faça a prévia antes da confirmação.",
     ),
   "usuarios.create": z.strictObject({
-    record: z.strictObject({ id, ...memberFields }),
+    record: z.strictObject({ id, ...memberFields, password: z.string().min(12).max(128).optional() }),
   }),
   "usuarios.update": subject({
-    record: z.strictObject({ perfil: z.enum(roles), ativo: z.boolean() }),
+    record: z.strictObject({ perfil: z.enum(roles), ativo: z.boolean(), password: z.union([z.string().min(12).max(128), z.null()]).optional() }),
   }),
   "kanban.read": inspect,
   "kanban.tarefa.create": z.strictObject({
@@ -157,7 +157,7 @@ export const memberResponse = z.object({
   ativo: z.boolean(),
 });
 export const sessionMemberResponse = memberResponse.extend({ revision: z.string().min(1).max(256) });
-export const membersResponse = z.array(memberResponse.extend({ version }));
+export const membersResponse = z.array(memberResponse.extend({ version, hasPassword: z.boolean().optional() }));
 export const kanbanResponse = z.object({
   etapas: z.array(z.object({ id, nome: name, version })),
   tarefas: z.array(z.object({ id, titulo: name, descricao: text, etapa: id, responsavel: text, version })),

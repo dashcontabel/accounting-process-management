@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { encode } from "next-auth/jwt";
 import { chromium, type Browser, type Page } from "playwright";
 import { fixture, client, demand, testSecret } from "./sheets";
+import { operate } from "../lib/access";
 import { demandFields, todayISO } from "../lib/model";
 
 async function listen(server: Server) {
@@ -21,6 +22,12 @@ async function listen(server: Server) {
 }
 async function main() {
   const db = fixture();
+  const [head, ...users] = db.matrices["Usuários"];
+  head.push("passwordHash");
+  for (const user of users) user.push("");
+  await operate("admin-sub", {action:"usuarios.create", record:{
+    id:"cred-test",email:"login@example.test",perfil:"Consulta",ativo:true,password:"senha local de teste",
+  }}, db.call);
   await db.call("clientes.create", { record: client });
   const mock = createServer(async (req, res) => {
     let data = "";
@@ -166,6 +173,17 @@ async function main() {
       ).status(),
       401,
     );
+    const credentials = await open();
+    await credentials.getByLabel("E-mail", { exact: true }).fill("LOGIN@example.test");
+    await credentials.getByLabel("Senha", { exact: true }).fill("senha incorreta");
+    await credentials.getByRole("button", {name:"Entrar com e-mail e senha"}).click();
+    await credentials.getByText(/E-mail ou senha inválidos/).waitFor();
+    await credentials.getByLabel("Senha", { exact: true }).fill("senha local de teste");
+    await credentials.getByRole("button", {name:"Entrar com e-mail e senha"}).click();
+    await credentials.waitForURL(base + "/");
+    const credentialRead = await credentials.request.post(base + "/api/board", {data:{action:"session.read"}});
+    assert.equal(credentialRead.status(), 200);
+    assert.equal((await credentialRead.json()).data.email, "login@example.test");
     const op = await open("operador-sub"),
       admin = await open("admin-sub");
     await admin.getByRole("heading", { name: "Resumo por Status Operacional" }).waitFor();

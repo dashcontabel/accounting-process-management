@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { googleLogin, operate } from "../lib/access";
+import { passwordLogin } from "../lib/password";
 import { BoardError, postScript } from "../lib/gateway";
 import { loginMessage } from "../lib/login-message";
 import {
@@ -15,6 +16,27 @@ import {
 } from "../lib/model";
 import { fixture, client, demand, testSecret } from "./sheets";
 
+test("senha local usa o cadastro existente e a troca invalida sessões anteriores", async () => {
+  const { db, as, read } = setup();
+  const [head, ...rows] = db.matrices["Usuários"];
+  head.push("passwordHash");
+  for (const row of rows) row.push("");
+  const email = "local@example.test", password = "senha inicial de teste";
+  await as("admin-sub", "usuarios.create", {record:{id:"local", email, perfil:"Consulta", ativo:true, password}});
+  const sign = (value: string) => passwordLogin({email,password:value},db.call);
+  assert.equal(await sign("senha errada"), null);
+  const user = await sign(password);
+  assert.ok(user);
+  await read(user.id);
+  await assert.rejects(as(user.id,"clientes.create",{record:client}), {status:403});
+  const users = await as("admin-sub","usuarios.list") as UserRow[];
+  const row = users.find(x=>x.id==="local")!;
+  assert.equal(row.hasPassword,true);
+  assert.doesNotMatch(JSON.stringify(users), /passwordHash|scrypt|senha inicial/);
+  await as("admin-sub","usuarios.update",{id:row.id,version:row.version,record:{perfil:"Consulta",ativo:true,password:null}});
+  await assert.rejects(read(user.id), {status:403});
+  assert.equal(await sign(password),null);
+});
 function setup() {
   const db = fixture();
   const as = (sub: string, action: string, payload: object = {}) =>

@@ -47,6 +47,7 @@ export interface Member {
   ativo: boolean;
 }
 export interface UserRow extends Member {
+  hasPassword?: boolean;
   version: string;
 }
 export interface KanbanTask {

@@ -13,6 +13,7 @@ const TABELAS = {
   ],
 };
 const USUARIOS = ["Usuários", "id email googleSub perfil ativo"];
+const PASSWORD_FIELD = "passwordHash";
 const KANBAN = {
   etapas: ["Kanban Etapas", "id nome"],
   tarefas: ["Kanban Tarefas", "id titulo descricao etapa responsavel"],
@@ -103,7 +104,12 @@ function prepararUsuarios() {
     s.getRange("A:E").setNumberFormat("@");
     s.setFrozenRows(1);
   }
-  tabela_(p, "usuarios");
+  const usuarios = tabela_(p, "usuarios");
+  if (!usuarios.head.includes(PASSWORD_FIELD)) {
+    const coluna = usuarios.head.length + 1;
+    usuarios.aba.getRange(1, coluna).setValue(PASSWORD_FIELD);
+    usuarios.aba.getRange("F:F").setNumberFormat("@");
+  }
 }
 function prepararKanban() {
   const lock = LockService.getScriptLock();
@@ -232,6 +238,7 @@ function tabela_(p, grupo) {
   const aba = aba_(p, nome);
   const [head, ...rows] = aba.getDataRange().getDisplayValues();
   const fields = schema.split(" ");
+  if (grupo === "usuarios" && head.includes(PASSWORD_FIELD)) fields.push(PASSWORD_FIELD);
   exigir_(
     head.length === fields.length && fields.every((f) => head.includes(f)),
     "Cabeçalhos incompatíveis em " + nome + ".",
@@ -420,10 +427,15 @@ function ativo_(v) {
   );
 }
 function membro_(v) {
-  return { ...v, ativo: ativo_(v.ativo) };
+  const { passwordHash, ...publico } = v;
+  return { ...publico, ativo: ativo_(v.ativo) };
+}
+function atorSenha_(v) {
+  return v.passwordHash ? "password:" + versao_({ id: v.id, passwordHash: v.passwordHash }) : "";
 }
 function sessao_(t, sub) {
-  const matches = t.itens.filter((x) => x.value.googleSub === sub);
+  const porSenha = typeof sub === "string" && sub.startsWith("password:");
+  const matches = t.itens.filter((x) => (porSenha ? atorSenha_(x.value) : x.value.googleSub) === sub);
   exigir_(
     typeof sub === "string" &&
       sub &&
@@ -434,6 +446,24 @@ function sessao_(t, sub) {
     "DENIED",
   );
   return membro_(matches[0].value);
+}
+function buscarSenha_(t, req) {
+  exigir_(t.head.includes(PASSWORD_FIELD), "Coluna passwordHash ausente em Usuários.", "CONFIG");
+  exigir_(typeof req.email === "string" && req.email.length <= 254, "Conta inválida.");
+  const email = req.email.trim().toLowerCase();
+  const items = t.itens.filter((x) => x.value.email.trim().toLowerCase() === email);
+  if (items.length !== 1) return null;
+  const v = items[0].value;
+  if (!v.passwordHash || !ativo_(v.ativo) || !PERFIS.includes(v.perfil)) return null;
+
+  // doPost mantém o lock do script durante a atualização do contador.
+  const janela = Math.floor(Date.now() / 300000);
+  const cache = CacheService.getScriptCache();
+  const key = "senha:" + versao_({ id: v.id }) + ":" + janela;
+  const tentativas = Number(cache.get(key) || 0);
+  if (tentativas >= 12) return null;
+  cache.put(key, String(tentativas + 1), 300);
+  return { id: v.id, email, actor: atorSenha_(v), passwordHash: v.passwordHash };
 }
 function login_(t, req, writes) {
   exigir_(
@@ -602,6 +632,7 @@ function gerenciarUsuarios_(t, req, writes) {
   if (req.action === "usuarios.list")
     return t.itens.map((x) => ({
       ...membro_(x.value),
+      hasPassword: Boolean(x.value.passwordHash),
       version: versao_(x.value),
     }));
   const r = req.record;
@@ -609,6 +640,10 @@ function gerenciarUsuarios_(t, req, writes) {
     r && PERFIS.includes(r.perfil) && typeof r.ativo === "boolean",
     "Perfil ou situação inválida.",
   );
+  if (r.passwordHash !== undefined) {
+    exigir_(t.head.includes(PASSWORD_FIELD), "Execute prepararUsuarios para adicionar a coluna de senha.", "CONFIG");
+    exigir_(r.passwordHash === "" || /^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/.test(r.passwordHash), "Hash de senha inválido.");
+  }
   if (req.action === "usuarios.create") {
     exigir_(
       typeof r.id === "string" &&
@@ -623,6 +658,7 @@ function gerenciarUsuarios_(t, req, writes) {
       googleSub: "",
       perfil: r.perfil,
       ativo: String(r.ativo),
+      ...(t.head.includes(PASSWORD_FIELD) ? { passwordHash: r.passwordHash || "" } : {}),
     };
     const previous = t.itens.find((x) => x.value.id === r.id);
     if (previous && versao_(previous.value) === versao_(row))
@@ -638,6 +674,7 @@ function gerenciarUsuarios_(t, req, writes) {
     exigir_(req.action === "usuarios.update", "Ação inválida.");
     const item = itemVersionado_(t, req);
     const row = { ...item.value, perfil: r.perfil, ativo: String(r.ativo) };
+    if (r.passwordHash !== undefined) row.passwordHash = r.passwordHash;
     exigir_(
       t.itens.some((x) => {
         const v = x.row === item.row ? row : x.value;
@@ -653,6 +690,8 @@ function executar_(p, req, writes) {
   const op = req.action;
   if (op === "usuarios.login")
     return login_(tabela_(p, "usuarios"), req, writes);
+  if (op === "usuarios.passwordLookup")
+    return buscarSenha_(tabela_(p, "usuarios"), req);
   if (op === "usuarios.session")
     return { ...sessao_(tabela_(p, "usuarios"), req.sub), revision: revisao_() };
   // O servidor inclui actorSub. Revalida o perfil dentro do lock da gravação.

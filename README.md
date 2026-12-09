@@ -51,6 +51,14 @@ A exportação lida continha ainda a aba vazia **Página1**. A conferência enco
 
 ## Google OAuth e Vercel
 
+### Entrada com e-mail e senha
+
+1. Em um ambiente já em uso, publique primeiro a nova versão do Apps Script na implantação existente. Ela aceita os cinco cabeçalhos atuais da aba **Usuários**. Em seguida, execute `prepararUsuarios` no editor para acrescentar `passwordHash`. Essa ordem mantém o login Google disponível durante a migração, pois a versão anterior esperava exatamente cinco cabeçalhos.
+2. No board, um administrador pode definir ou substituir a senha em **Usuários**. O campo em branco preserva a senha atual. Para revogar apenas essa forma de entrada, use **Remover acesso por senha**. Trocar ou remover a senha invalida as sessões iniciadas com ela. Os perfis e a situação da conta são compartilhados com a entrada pelo Google.
+3. Se o primeiro administrador precisar começar por e-mail e senha, execute `npx tsx scripts/generate-initial-password.ts` em um terminal privado. Cadastre o usuário diretamente na planilha como `Administrador` ativo, deixe `googleSub` vazio e preencha `passwordHash` com o hash gerado. Use a senha inicial exibida pelo comando para entrar pelo formulário. A coluna recebe somente o hash.
+
+As senhas definidas pelo administrador têm de 12 a 128 caracteres. A recuperação é feita por um administrador, pela substituição da senha no cadastro. Restrinja o compartilhamento da planilha antes de configurar senhas, pois a coluna de hashes fica na aba **Usuários**.
+
 Em desenvolvimento, o Next.js carrega as credenciais de `.env.local`. Mantenha `.env.example` como modelo compartilhável. Se a tela de login indicar que o Apps Script está desatualizado, confira a implantação associada a `BOARD_API_URL`. A versão original já implementava `board.read`. Para autenticar contas, o mesmo endpoint precisa oferecer `usuarios.login` e `usuarios.session` e apontar para uma planilha com a aba **Usuários**.
 
 1. No Google Cloud, configure a tela de consentimento e crie credenciais OAuth do tipo **Aplicativo da Web**. Se o aplicativo OAuth estiver em teste com público externo, adicione as contas de homologação à lista de usuários de teste.

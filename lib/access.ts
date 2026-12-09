@@ -8,6 +8,7 @@ import {
   payloads,
 } from "./contracts";
 import { BoardError } from "./gateway";
+import { hashPassword } from "./password";
 
 export type Call = (action: string, data: object) => Promise<unknown>;
 export type CachedRead = (action: "board.read" | "kanban.read", actorSub: string, revision: string) => Promise<unknown>;
@@ -54,12 +55,12 @@ export async function authorize(
   sub: string | undefined,
   call: Call,
 ): Promise<Member & { revision: string }> {
-  if (!sub) throw new BoardError(401, "Entre com sua conta Google.");
+  if (!sub) throw new BoardError(401, "Entre com sua conta.");
   const raw = await call("usuarios.session", { sub });
   const result = sessionMemberResponse.safeParse(raw);
   if (!result.success && memberResponse.safeParse(raw).success)
     throw new BoardError(503, "Apps Script desatualizado. Atualize a implantação para habilitar o cache.");
-  if (!result.success || !result.data.ativo || result.data.googleSub !== sub)
+  if (!result.success || !result.data.ativo || (!sub.startsWith("password:") && result.data.googleSub !== sub))
     throw new BoardError(403, "Acesso não autorizado.");
   return result.data;
 }
@@ -94,10 +95,16 @@ export async function operate(
   if (op === "session.read")
     return { perfil: member.perfil, email: member.email, revision: member.revision };
   const readOp = op === "snapshot.read" ? "board.read" : op;
+  let data: object = parsed.data;
+  if (action === "usuarios.create" || action === "usuarios.update") {
+    const user = (action === "usuarios.create" ? payloads["usuarios.create"] : payloads["usuarios.update"]).parse(payload);
+    const { password, ...record } = user.record;
+    data = { ...user, record: { ...record, ...(password === undefined ? {} : { passwordHash: password === null ? "" : await hashPassword(password) }) } };
+  }
   const result = cachedRead && (readOp === "board.read" || readOp === "kanban.read") && op !== "backup.export"
-    ? await cachedRead(readOp, member.googleSub, member.revision)
+    ? await cachedRead(readOp, sub!, member.revision)
     : await call(op === "backup.export" ? "board.read" : readOp, {
-    ...parsed.data,
+    ...data,
     actorSub: sub,
     requestedAction: op,
   });
